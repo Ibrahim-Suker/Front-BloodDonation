@@ -1,103 +1,83 @@
+// src/pages/ForgotPassword.jsx
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import { AUTH_CSS } from './Login';
 
 export default function ForgotPassword() {
   const [email,   setEmail]   = useState('');
+  const [sent,    setSent]    = useState(false);
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
   const [error,   setError]   = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-
-    if (!email.trim()) {
-      setError('من فضلك أدخل البريد الإلكتروني');
-      return;
-    }
-
+    if (!email.includes('@')) { setError('أدخل بريداً إلكترونياً صحيحاً'); return; }
     setLoading(true);
+    setError('');
     try {
       await api.post('/api/auth/forgot-password', { email });
-      setSuccess(true);
-    } catch {
-      setError('حدث خطأ — حاول مرة أخرى');
-    } finally {
-      setLoading(false);
-    }
+      setSent(true);
+    } catch (err) {
+      setError(err?.response?.data?.message ?? '⚠️ فشل الإرسال');
+    } finally { setLoading(false); }
   };
 
-  // ── Success Screen ─────────────────────────────
-  if (success) {
-    return (
-      <div style={{ minHeight: 'calc(100vh - 56px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
-        <div style={{ textAlign: 'center', maxWidth: 420 }}>
-          <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>📧</div>
-          <h2 style={{ fontFamily: "'Syne',sans-serif", fontSize: '1.6rem', fontWeight: 800, marginBottom: '.6rem' }}>
-            تم إرسال الرابط!
-          </h2>
-          <p style={{ color: 'var(--muted)', fontSize: '.88rem', lineHeight: 1.8, marginBottom: '1.5rem' }}>
-            لو الإيميل <strong style={{ color: 'var(--txt)' }}>{email}</strong> مسجّل عندنا —
-            هيوصلك رابط إعادة تعيين كلمة المرور دلوقتي.
-            <br />افتح الإيميل واضغط على الرابط.
-          </p>
-          <div style={{ background: 'rgba(245,158,11,.08)', border: '1px solid rgba(245,158,11,.2)', borderRadius: 8, padding: '.8rem 1rem', marginBottom: '1.5rem', fontSize: '.8rem', color: '#fbbf24' }}>
-            ⚠️ الرابط صالح لمدة ساعة واحدة فقط
-          </div>
-          <Link to="/login" className="btn-p" style={{ display: 'inline-block' }}>
-            العودة لتسجيل الدخول
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Form ───────────────────────────────────────
   return (
-    <div style={{ minHeight: 'calc(100vh - 56px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
-      <div className="form-wrap" style={{ width: '100%' }}>
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <div style={{ fontSize: '2.5rem', marginBottom: '.5rem' }}>🔑</div>
-          <h1 style={{ fontFamily: "'Syne',sans-serif", fontSize: '1.8rem', fontWeight: 800 }}>
-            نسيت كلمة المرور؟
-          </h1>
-          <p style={{ color: 'var(--muted)', fontSize: '.85rem', marginTop: '.4rem' }}>
-            أدخل إيميلك وهنبعتلك رابط إعادة التعيين
-          </p>
-        </div>
+    <div className="auth-root" dir="rtl">
+      <div className="auth-bg" /><div className="auth-glow" /><div className="auth-grid" />
 
-        <div className="form-card">
-          {error && (
-            <div style={{ background: 'rgba(239,68,68,.1)', border: '1px solid rgba(239,68,68,.3)', borderRadius: 8, padding: '.7rem 1rem', marginBottom: '1rem', color: '#f87171', fontSize: '.83rem' }}>
-              ⚠️ {error}
-            </div>
-          )}
+      <div style={{ background:'var(--bg2)', border:'1px solid var(--bor2)', borderRadius:18, padding:'2.4rem', maxWidth:420, width:'100%', position:'relative', animation:'authFade .4s ease' }}>
+        <Link to="/" className="auth-logo" style={{ justifyContent:'center', display:'flex', marginBottom:'1.5rem' }}>
+          <svg width="20" height="24" viewBox="0 0 40 48" fill="none">
+            <path d="M20 2C20 2 4 20 4 30C4 39.4 11.2 46 20 46C28.8 46 36 39.4 36 30C36 20 20 2 20 2Z" fill="url(#lgfp)"/>
+            <defs><linearGradient id="lgfp" x1="20" y1="2" x2="20" y2="46"><stop stopColor="#FF2244"/><stop offset="1" stopColor="#8B000F"/></linearGradient></defs>
+          </svg>
+          DamPlus
+        </Link>
 
-          <form onSubmit={handleSubmit}>
-            <div className="fg">
-              <label className="fl">البريد الإلكتروني</label>
-              <input
-                className="fi"
-                type="email"
-                placeholder="example@email.com"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                required
-              />
-            </div>
-            <button className="btn-p submit" type="submit" disabled={loading}>
-              {loading ? 'جاري الإرسال...' : 'إرسال رابط إعادة التعيين 📧'}
-            </button>
-          </form>
-
-          <div style={{ textAlign: 'center', marginTop: '1.2rem', fontSize: '.82rem', color: 'var(--muted)' }}>
-            <Link to="/login" style={{ color: 'var(--rg)', fontWeight: 700, textDecoration: 'none' }}>
-              ← العودة لتسجيل الدخول
+        {sent ? (
+          <div style={{ textAlign:'center' }}>
+            <div style={{ fontSize:'2.5rem', marginBottom:'.8rem' }}>📧</div>
+            <h2 style={{ fontSize:'1.2rem', fontWeight:800, marginBottom:'.5rem' }}>تم الإرسال!</h2>
+            <p style={{ fontSize:'.85rem', color:'var(--muted)', lineHeight:1.7, marginBottom:'1.5rem' }}>
+              تم إرسال رابط إعادة التعيين إلى<br />
+              <strong style={{ color:'var(--txt)' }}>{email}</strong><br />
+              تحقق من بريدك الوارد
+            </p>
+            <Link to="/login" className="btn-p" style={{ textDecoration:'none', display:'inline-block', padding:'.65rem 1.5rem' }}>
+              العودة لتسجيل الدخول
             </Link>
           </div>
-        </div>
+        ) : (
+          <>
+            <div style={{ textAlign:'center', marginBottom:'1.5rem' }}>
+              <div style={{ fontSize:'2rem', marginBottom:'.5rem' }}>🔑</div>
+              <h2 className="af-title">نسيت كلمة المرور؟</h2>
+              <p style={{ fontSize:'.82rem', color:'var(--muted)', marginTop:'.4rem' }}>
+                أدخل بريدك الإلكتروني وسنرسل لك رابط إعادة التعيين
+              </p>
+            </div>
+            <form onSubmit={handleSubmit}>
+              <div className="fg">
+                <label className="fl">البريد الإلكتروني</label>
+                <input className="fi" type="email" value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="you@example.com" dir="ltr" autoFocus />
+              </div>
+              {error && <div className="af-error">⚠️ {error}</div>}
+              <button className="af-submit" type="submit" disabled={loading}>
+                {loading ? <><span className="af-spinner" /> جاري الإرسال...</> : 'إرسال رابط إعادة التعيين'}
+              </button>
+            </form>
+            <p style={{ textAlign:'center', fontSize:'.8rem', color:'var(--muted)' }}>
+              تذكرت كلمة المرور؟{' '}
+              <Link to="/login" style={{ color:'var(--rg)', textDecoration:'none', fontWeight:700 }}>سجّل دخولك</Link>
+            </p>
+          </>
+        )}
       </div>
+      <style>{AUTH_CSS}</style>
     </div>
   );
 }

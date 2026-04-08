@@ -1,109 +1,191 @@
-import { useEffect, useState } from 'react';
-import api from '../../services/api';
-import { BLOOD_TYPES, REQUEST_STATUS } from '../../context/AuthContext';
+// src/pages/admin/AdminRequests.jsx
+import { useEffect, useState, useCallback } from 'react';
+import {
+  useAuthFetch, StatCard, PageHead, Card,
+  Table, Badge, Spinner, Empty, DASH_CSS,
+} from './_shared';
+import { A, REQ_STATUS, BLOOD_LABEL, ok } from './_shared';
+
+// RequestStatus enum: 0=Pending 1=Approved 2=Rejected 3=Completed
+const STATUS_OPTS = [
+  { value:'all', label:'الكل'         },
+  { value:'0',   label:'معلّقة'       },
+  { value:'1',   label:'معتمدة'       },
+  { value:'2',   label:'مرفوضة'      },
+  { value:'3',   label:'مكتملة'       },
+];
 
 export default function AdminRequests() {
+  const authFetch = useAuthFetch();
+
   const [requests, setRequests] = useState([]);
   const [loading,  setLoading]  = useState(true);
-  const [filter,   setFilter]   = useState('all');
-  const [toast,    setToast]    = useState('');
+  const [filter,   setFilter]   = useState('0');
+  const [busy,     setBusy]     = useState(null);
 
-  useEffect(() => {
-    api.get('/api/AdminBloodRequests').then(r => setRequests(r.data)).finally(() => setLoading(false));
+  // status modal
+  const [modal,     setModal]     = useState(null);
+  const [newStatus, setNewStatus] = useState('1');
+
+  const load = useCallback(() => {
+    setLoading(true);
+    authFetch(A.requests)
+      .then(r => r?.ok ? r.json() : [])
+      .then(d => setRequests(d ?? []))
+      .finally(() => setLoading(false));
   }, []);
 
-  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2200); };
+  useEffect(() => { load(); }, [load]);
 
-  const updateStatus = async (id, status) => {
-    await api.put(`/api/AdminBloodRequests/${id}/status`, { status }).catch(() => {});
-    setRequests(p => p.map(r => r.id === id ? { ...r, status } : r));
-    showToast(status === 1 ? '✅ تمت الموافقة' : '❌ تم الرفض');
+  const deleteReq = async (r) => {
+    if (!ok(`هل تريد حذف الطلب لـ ${r.receiverName ?? 'المريض'}؟`)) return;
+    setBusy(r.id);
+    const res = await authFetch(A.deleteReq(r.id), { method: 'DELETE' });
+    if (res?.ok) setRequests(prev => prev.filter(x => x.id !== r.id));
+    setBusy(null);
   };
 
-  const del = async (id) => {
-    if (!confirm('هل أنت متأكد من حذف هذا الطلب؟')) return;
-    await api.delete(`/api/AdminBloodRequests/${id}`).catch(() => {});
-    setRequests(p => p.filter(r => r.id !== id));
-    showToast('🗑️ تم حذف الطلب');
+  const openModal = (r) => {
+    setModal(r);
+    setNewStatus(String(r.status));
   };
 
-  const filtered = filter === 'all'    ? requests
-    : filter === 'pending'  ? requests.filter(r => r.status === 0)
-    : filter === 'urgent'   ? requests.filter(r => r.isUrgent)
-    : requests.filter(r => r.status === Number(filter));
+  const submitStatus = async () => {
+    if (!modal) return;
+    setBusy(modal.id);
+    const res = await authFetch(A.updateReqStatus(modal.id), {
+      method: 'PUT',
+      body: JSON.stringify({ status: Number(newStatus) }),
+    });
+    if (res?.ok) setRequests(prev =>
+      prev.map(r => r.id === modal.id ? { ...r, status: Number(newStatus) } : r)
+    );
+    setBusy(null);
+    setModal(null);
+  };
 
-  if (loading) return <div className="loading"><div className="spinner" /></div>;
+  const visible  = filter === 'all' ? requests : requests.filter(r => String(r.status) === filter);
+  const pending  = requests.filter(r => r.status === 0).length;
+  const urgent   = requests.filter(r => r.isUrgent && r.status === 0).length;
+  const approved = requests.filter(r => r.status === 1).length;
+  const done     = requests.filter(r => r.status === 3).length;
+
+  if (loading) return <div className="dash-root"><Spinner /></div>;
 
   return (
-    <div className="pg">
-      {toast && <div className="toast">{toast}</div>}
+    <div className="dash-root" dir="rtl">
+      <PageHead
+        title="🆘 إدارة طلبات الدم"
+        sub="مراجعة وتحديث حالة طلبات الدم"
+        api="GET /api/AdminBloodRequests"
+      />
 
-      <div className="pg-head">
-        <h1>🆘 إدارة طلبات الدم</h1>
-        <p>مراجعة وإدارة طلبات الدم من المرضى</p>
+      <div className="dash-stat-grid">
+        <StatCard icon="📋" value={requests.length} label="إجمالي الطلبات" />
+        <StatCard icon="⏳" value={pending}  label="معلّقة"
+          sub={pending > 0 ? 'تحتاج مراجعة' : undefined} subType="down" />
+        <StatCard icon="🚨" value={urgent}   label="عاجلة نشطة"
+          sub={urgent > 0 ? 'عاجل!' : undefined} subType="down" />
+        <StatCard icon="✅" value={approved} label="معتمدة" />
+        <StatCard icon="🏁" value={done}     label="مكتملة" />
       </div>
 
-      {/* Filter */}
-      <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-        {[
-          { key: 'all',    label: 'الكل' },
-          { key: 'pending', label: '⏳ معلّقة' },
-          { key: 'urgent',  label: '🚨 عاجلة' },
-          { key: '1',       label: '✅ مقبولة' },
-          { key: '2',       label: '❌ مرفوضة' },
-          { key: '3',       label: '🏁 مكتملة' },
-        ].map(f => (
-          <button key={f.key} className="ab"
-            style={{ borderColor: filter === f.key ? 'var(--r)' : undefined, color: filter === f.key ? 'var(--rg)' : undefined }}
-            onClick={() => setFilter(f.key)}>
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="tcard">
-        <div className="tcard-hd">
-          <span className="ttitle">طلبات الدم ({filtered.length})</span>
+      {/* Filters */}
+      <Card>
+        <div style={{ padding:'.8rem 1.1rem', display:'flex', gap:'.5rem', flexWrap:'wrap', alignItems:'center' }}>
+          <span style={{ fontSize:'.75rem', color:'var(--muted)', fontWeight:700 }}>الحالة:</span>
+          {STATUS_OPTS.map(f => (
+            <button key={f.value} className="btn-sm"
+              onClick={() => setFilter(f.value)}
+              style={{
+                background:  filter === f.value ? 'rgba(200,16,46,.15)' : 'none',
+                borderColor: filter === f.value ? 'var(--r)' : 'var(--bor2)',
+                color:       filter === f.value ? 'var(--rg)' : 'var(--muted)',
+              }}
+            >{f.label} {f.value === '0' && pending > 0 ? `(${pending})` : ''}</button>
+          ))}
         </div>
-        {filtered.length === 0
-          ? <div className="empty"><div className="empty-ico">📭</div>لا توجد طلبات</div>
+      </Card>
+
+      <Card>
+        {visible.length === 0
+          ? <Empty icon="📋" text="لا توجد طلبات في هذه الحالة" />
           : (
-            <table>
-              <thead>
-                <tr>
-                  <th>المريض</th><th>فصيلة الدم</th><th>الكمية</th>
-                  <th>المستشفى</th><th>المدينة</th><th>عاجل</th>
-                  <th>التاريخ</th><th>الحالة</th><th>إجراءات</th>
+            <Table
+              cols={['المريض','فصيلة الدم','الكمية','المستشفى','المدينة','عاجل','الحالة','إجراءات']}
+              rows={visible.map(r => (
+                <tr key={r.id}>
+                  <td style={{ fontWeight:700, fontSize:'.85rem' }}>
+                    {r.receiverName ?? r.receiver?.fullName ?? '—'}
+                  </td>
+                  <td><span className="blood-tag">{BLOOD_LABEL[r.bloodType] ?? '—'}</span></td>
+                  <td>{r.quantity} وحدة</td>
+                  <td style={{ fontSize:'.82rem' }}>{r.hospitalName}</td>
+                  <td style={{ fontSize:'.82rem', color:'var(--muted)' }}>{r.city}</td>
+                  <td>
+                    {r.isUrgent
+                      ? <span className="dash-badge b-r">🚨 نعم</span>
+                      : <span style={{ color:'var(--hint)', fontSize:'.75rem' }}>—</span>}
+                  </td>
+                  <td><Badge {...(REQ_STATUS[r.status] ?? { cls:'b-y', label:'—' })} /></td>
+                  <td>
+                    <div style={{ display:'flex', gap:'.35rem' }}>
+                      <button className="btn-sm" onClick={() => openModal(r)}>
+                        تغيير الحالة
+                      </button>
+                      <button className="btn-sm danger" disabled={busy === r.id}
+                        onClick={() => deleteReq(r)}>
+                        {busy === r.id ? '...' : 'حذف'}
+                      </button>
+                    </div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filtered.map(r => (
-                  <tr key={r.id}>
-                    <td style={{ fontWeight: 600 }}>{r.receiverName}</td>
-                    <td><span className="blood">{BLOOD_TYPES[r.bloodType]}</span></td>
-                    <td>{r.quantity} وحدة</td>
-                    <td style={{ fontSize: '.78rem' }}>{r.hospitalName}</td>
-                    <td style={{ fontSize: '.78rem' }}>{r.city}</td>
-                    <td>{r.isUrgent ? <span className="b b-r">🚨 نعم</span> : <span style={{ color: 'var(--muted)' }}>—</span>}</td>
-                    <td style={{ color: 'var(--muted)', fontSize: '.75rem' }}>{new Date(r.createdAt).toLocaleDateString('ar-EG')}</td>
-                    <td><span className={`b ${REQUEST_STATUS[r.status]?.cls}`}>{REQUEST_STATUS[r.status]?.label}</span></td>
-                    <td>
-                      <div className="ab-row">
-                        {r.status === 0 && <>
-                          <button className="ab gr" onClick={() => updateStatus(r.id, 1)}>موافقة</button>
-                          <button className="ab rd" onClick={() => updateStatus(r.id, 2)}>رفض</button>
-                        </>}
-                        {r.status === 1 && <button className="ab" onClick={() => updateStatus(r.id, 3)}>مكتمل</button>}
-                        <button className="ab rd" onClick={() => del(r.id)}>حذف</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            />
           )
         }
-      </div>
+      </Card>
+
+      {/* ── Status Modal ── */}
+      {modal && (
+        <div style={{
+          position:'fixed', inset:0, background:'rgba(0,0,0,.65)',
+          zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:'1rem',
+        }}>
+          <div style={{
+            background:'var(--bg2)', border:'1px solid var(--bor)',
+            borderRadius:16, padding:'2rem', maxWidth:360, width:'100%',
+          }}>
+            <h3 style={{ fontSize:'1rem', fontWeight:800, marginBottom:'.4rem' }}>
+              🔄 تحديث الحالة
+            </h3>
+            <p style={{ fontSize:'.82rem', color:'var(--muted)', marginBottom:'1.1rem' }}>
+              طلب: <strong>{modal.receiverName ?? '—'}</strong> —{' '}
+              <span className="blood-tag">{BLOOD_LABEL[modal.bloodType] ?? '—'}</span>
+            </p>
+            <div className="fg">
+              <label className="fl">الحالة الجديدة</label>
+              <select className="fi" value={newStatus} onChange={e => setNewStatus(e.target.value)}>
+                <option value="0">معلّق (Pending)</option>
+                <option value="1">معتمد (Approved)</option>
+                <option value="2">مرفوض (Rejected)</option>
+                <option value="3">مكتمل (Completed)</option>
+              </select>
+            </div>
+            <div style={{ display:'flex', gap:'.5rem', marginTop:'.5rem' }}>
+              <button className="btn-p" onClick={submitStatus} disabled={busy === modal.id}>
+                {busy === modal.id ? '...' : 'تأكيد'}
+              </button>
+              <button className="btn-g" onClick={() => setModal(null)}>إلغاء</button>
+            </div>
+            <p style={{ fontSize:'.68rem', color:'var(--hint)', marginTop:'.7rem', fontFamily:'monospace' }}>
+              PUT /api/AdminBloodRequests/{modal.id}/status
+            </p>
+          </div>
+        </div>
+      )}
+
+      <style>{DASH_CSS}</style>
     </div>
   );
 }

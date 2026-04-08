@@ -1,115 +1,236 @@
-import { useEffect, useState } from 'react';
-import api from '../../services/api';
-import { BLOOD_TYPES, ROLE_LABELS } from '../../context/AuthContext';
+// src/pages/admin/AdminUsers.jsx
+import { useEffect, useState, useCallback } from 'react';
+import {
+  useAuthFetch, StatCard, PageHead, Card,
+  Table, Badge, Spinner, Empty, DASH_CSS,
+} from './_shared';
+import { A, ROLE_LABEL, ROLE_CLS, ROLE_ENUM, BLOOD_LABEL, ok } from './_shared';
+
+const ROLES_OPTS = [
+  { value:'all',      label:'الكل'       },
+  { value:'0',        label:'أدمن'       },
+  { value:'1',        label:'متبرعون'    },
+  { value:'2',        label:'محتاجون'   },
+];
 
 export default function AdminUsers() {
+  const authFetch = useAuthFetch();
+
   const [users,   setUsers]   = useState([]);
   const [loading, setLoading] = useState(true);
+  const [filter,  setFilter]  = useState('all');
   const [search,  setSearch]  = useState('');
-  const [roleF,   setRoleF]   = useState('all');
-  const [toast,   setToast]   = useState('');
+  const [busy,    setBusy]    = useState(null); // userId جاري تعديله
 
-  useEffect(() => {
-    api.get('/api/AdminUsers').then(r => setUsers(r.data)).finally(() => setLoading(false));
+  // change-role modal
+  const [roleModal, setRoleModal] = useState(null); // { user }
+  const [newRole,   setNewRole]   = useState('1');
+
+  const load = useCallback(() => {
+    setLoading(true);
+    authFetch(A.users)
+      .then(r => r?.ok ? r.json() : [])
+      .then(d => setUsers(d ?? []))
+      .finally(() => setLoading(false));
   }, []);
 
-  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2200); };
+  useEffect(() => { load(); }, [load]);
 
-  const toggle = async (u) => {
-    const url = u.isActive ? `/api/AdminUsers/${u.id}/disable` : `/api/AdminUsers/${u.id}/enable`;
-    await api.put(url).catch(() => {});
-    setUsers(p => p.map(x => x.id === u.id ? { ...x, isActive: !x.isActive } : x));
-    showToast(u.isActive ? '🚫 تم تعطيل المستخدم' : '✅ تم تفعيل المستخدم');
+  // ── disable / enable ─────────────────────────────────────
+  const toggleActive = async (user) => {
+    const endpoint = user.isActive ? A.disableUser(user.id) : A.enableUser(user.id);
+    const label    = user.isActive ? 'تعطيل' : 'تفعيل';
+    if (!ok(`هل تريد ${label} حساب ${user.fullName}؟`)) return;
+    setBusy(user.id);
+    const res = await authFetch(endpoint, { method: 'PUT' });
+    if (res?.ok) setUsers(prev =>
+      prev.map(u => u.id === user.id ? { ...u, isActive: !u.isActive } : u)
+    );
+    setBusy(null);
   };
 
-  const changeRole = async (u) => {
-    const roles = [0, 1, 2];
-    const next = roles[(roles.indexOf(u.role) + 1) % roles.length];
-    await api.put('/api/AdminUsers/ChangeRole', { userId: u.id, newRole: next }).catch(() => {});
-    setUsers(p => p.map(x => x.id === u.id ? { ...x, role: next } : x));
-    showToast(`🔄 تم تغيير الدور إلى ${ROLE_LABELS[['Admin','Donor','Receiver'][next]]}`);
+  // ── delete ────────────────────────────────────────────────
+  const deleteUser = async (user) => {
+    if (!ok(`⚠️ هل تريد حذف حساب ${user.fullName} نهائياً؟`)) return;
+    setBusy(user.id);
+    const res = await authFetch(A.deleteUser(user.id), { method: 'DELETE' });
+    if (res?.ok) setUsers(prev => prev.filter(u => u.id !== user.id));
+    setBusy(null);
   };
 
-  const del = async (id) => {
-    if (!confirm('هل أنت متأكد من حذف هذا المستخدم؟')) return;
-    await api.delete(`/api/AdminUsers/${id}`).catch(() => {});
-    setUsers(p => p.filter(x => x.id !== id));
-    showToast('🗑️ تم حذف المستخدم');
+  // ── change role ───────────────────────────────────────────
+  const openRoleModal = (user) => {
+    setRoleModal(user);
+    setNewRole(String(user.role));
   };
 
-  const roleMap = { Admin: 0, Donor: 1, Receiver: 2 };
-  const filtered = users.filter(u => {
-    const matchSearch = u.fullName.includes(search) || u.email.includes(search);
-    const matchRole   = roleF === 'all' || u.role === roleMap[roleF];
-    return matchSearch && matchRole;
+  const submitChangeRole = async () => {
+    if (!roleModal) return;
+    setBusy(roleModal.id);
+    const res = await authFetch(A.changeRole, {
+      method: 'PUT',
+      body: JSON.stringify({ userId: roleModal.id, newRole: Number(newRole) }),
+    });
+    if (res?.ok) {
+      setUsers(prev => prev.map(u =>
+        u.id === roleModal.id ? { ...u, role: Number(newRole) } : u
+      ));
+    }
+    setBusy(null);
+    setRoleModal(null);
+  };
+
+  // ── filter + search ───────────────────────────────────────
+  const visible = users.filter(u => {
+    const roleOk   = filter === 'all' || String(u.role) === filter;
+    const searchOk = !search.trim() ||
+      u.fullName?.toLowerCase().includes(search.toLowerCase()) ||
+      u.email?.toLowerCase().includes(search.toLowerCase());
+    return roleOk && searchOk;
   });
 
-  if (loading) return <div className="loading"><div className="spinner" /></div>;
+  const total    = users.length;
+  const donors   = users.filter(u => u.role === 1).length;
+  const receivers= users.filter(u => u.role === 2).length;
+  const inactive = users.filter(u => !u.isActive).length;
+
+  if (loading) return <div className="dash-root"><Spinner /></div>;
 
   return (
-    <div className="pg">
-      {toast && <div className="toast">{toast}</div>}
+    <div className="dash-root" dir="rtl">
+      <PageHead
+        title="👥 إدارة المستخدمين"
+        sub={`${total} مستخدم مسجّل`}
+        api="GET /api/AdminUsers"
+      />
 
-      <div className="pg-head">
-        <h1>👥 إدارة المستخدمين</h1>
-        <p>كل المستخدمين المسجّلين في النظام</p>
+      {/* Stats */}
+      <div className="dash-stat-grid">
+        <StatCard icon="👥" value={total}     label="إجمالي المستخدمين" />
+        <StatCard icon="🩸" value={donors}    label="متبرعون" />
+        <StatCard icon="🏥" value={receivers} label="محتاجون" />
+        <StatCard icon="🚫" value={inactive}  label="حسابات معطّلة"
+          sub={inactive > 0 ? `${inactive} معطّل` : undefined} subType="down" />
       </div>
 
-      <div className="tcard">
-        <div className="tcard-hd">
-          <span className="ttitle">كل المستخدمين ({filtered.length})</span>
-          <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <input className="fi" placeholder="🔍 بحث بالاسم أو الإيميل..." style={{ width: 200, padding: '.3rem .7rem', fontSize: '.78rem' }}
-              value={search} onChange={e => setSearch(e.target.value)} />
-            <select className="fs" style={{ width: 130, padding: '.3rem .6rem', fontSize: '.78rem' }}
-              value={roleF} onChange={e => setRoleF(e.target.value)}>
-              <option value="all">كل الأدوار</option>
-              <option value="Admin">Admin</option>
-              <option value="Donor">Donor</option>
-              <option value="Receiver">Receiver</option>
-            </select>
-          </div>
+      {/* Filters */}
+      <Card>
+        <div style={{ padding:'.8rem 1.1rem', display:'flex', gap:'.6rem', flexWrap:'wrap', alignItems:'center' }}>
+          <input
+            className="fi"
+            placeholder="🔍 بحث بالاسم أو البريد..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            style={{ maxWidth:240, padding:'.4rem .8rem', fontSize:'.82rem' }}
+          />
+          <span style={{ fontSize:'.75rem', color:'var(--muted)', fontWeight:700 }}>الدور:</span>
+          {ROLES_OPTS.map(f => (
+            <button key={f.value} className="btn-sm"
+              onClick={() => setFilter(f.value)}
+              style={{
+                background:  filter === f.value ? 'rgba(200,16,46,.15)' : 'none',
+                borderColor: filter === f.value ? 'var(--r)' : 'var(--bor2)',
+                color:       filter === f.value ? 'var(--rg)' : 'var(--muted)',
+              }}
+            >{f.label}</button>
+          ))}
         </div>
-        {filtered.length === 0
-          ? <div className="empty"><div className="empty-ico">👥</div>لا توجد نتائج</div>
+      </Card>
+
+      {/* Table */}
+      <Card>
+        {visible.length === 0
+          ? <Empty icon="👥" text="لا توجد مستخدمون" />
           : (
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th><th>الاسم</th><th>البريد</th><th>الدور</th>
-                  <th>فصيلة الدم</th><th>تاريخ التسجيل</th><th>الحالة</th><th>إجراءات</th>
+            <Table
+              cols={['الاسم','البريد','الدور','فصيلة الدم','الحالة','إجراءات']}
+              rows={visible.map(u => (
+                <tr key={u.id}>
+                  <td style={{ fontWeight:700, fontSize:'.85rem' }}>{u.fullName}</td>
+                  <td style={{ fontSize:'.78rem', color:'var(--muted)', direction:'ltr' }}>{u.email}</td>
+                  <td>
+                    <span className={`dash-badge ${ROLE_CLS[u.role] ?? 'b-y'}`}>
+                      {ROLE_LABEL[u.role] ?? '—'}
+                    </span>
+                  </td>
+                  <td>
+                    {u.bloodType != null
+                      ? <span className="blood-tag">{BLOOD_LABEL[u.bloodType] ?? '—'}</span>
+                      : <span style={{ color:'var(--hint)' }}>—</span>
+                    }
+                  </td>
+                  <td>
+                    {u.isActive
+                      ? <span className="dash-badge b-g">نشط</span>
+                      : <span className="dash-badge b-r">معطّل</span>
+                    }
+                  </td>
+                  <td>
+                    <div style={{ display:'flex', gap:'.35rem', flexWrap:'wrap' }}>
+                      {/* disable / enable */}
+                      <button
+                        className={`btn-sm ${u.isActive ? 'danger' : 'success'}`}
+                        disabled={busy === u.id}
+                        onClick={() => toggleActive(u)}
+                      >
+                        {busy === u.id ? '...' : u.isActive ? 'تعطيل' : 'تفعيل'}
+                      </button>
+                      {/* change role */}
+                      <button className="btn-sm" onClick={() => openRoleModal(u)}>
+                        تغيير الدور
+                      </button>
+                      {/* delete */}
+                      <button
+                        className="btn-sm danger"
+                        disabled={busy === u.id}
+                        onClick={() => deleteUser(u)}
+                      >
+                        حذف
+                      </button>
+                    </div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filtered.map((u, i) => (
-                  <tr key={u.id}>
-                    <td style={{ color: 'var(--muted)' }}>{i + 1}</td>
-                    <td style={{ fontWeight: 600 }}>{u.fullName}</td>
-                    <td style={{ color: 'var(--muted)', fontSize: '.78rem' }}>{u.email}</td>
-                    <td>
-                      <span className={`b ${u.role === 0 ? 'b-p' : u.role === 1 ? 'b-b' : 'b-y'}`}>
-                        {ROLE_LABELS[['Admin','Donor','Receiver'][u.role]]}
-                      </span>
-                    </td>
-                    <td><span className="blood">{BLOOD_TYPES[u.bloodType]}</span></td>
-                    <td style={{ color: 'var(--muted)', fontSize: '.75rem' }}>{new Date(u.createdAt).toLocaleDateString('ar-EG')}</td>
-                    <td><span className={`b ${u.isActive ? 'b-g' : 'b-r'}`}>{u.isActive ? 'نشط' : 'معطّل'}</span></td>
-                    <td>
-                      <div className="ab-row">
-                        <button className={`ab ${u.isActive ? 'rd' : 'gr'}`} onClick={() => toggle(u)}>
-                          {u.isActive ? 'تعطيل' : 'تفعيل'}
-                        </button>
-                        <button className="ab yl" onClick={() => changeRole(u)}>تغيير الدور</button>
-                        <button className="ab rd" onClick={() => del(u.id)}>حذف</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            />
           )
         }
-      </div>
+      </Card>
+
+      {/* ── Change Role Modal ── */}
+      {roleModal && (
+        <div style={{
+          position:'fixed', inset:0, background:'rgba(0,0,0,.65)',
+          zIndex:300, display:'flex', alignItems:'center', justifyContent:'center',
+          padding:'1rem',
+        }}>
+          <div style={{
+            background:'var(--bg2)', border:'1px solid var(--bor)',
+            borderRadius:16, padding:'2rem', maxWidth:380, width:'100%',
+          }}>
+            <h3 style={{ fontSize:'1rem', fontWeight:800, marginBottom:'1rem' }}>
+              🔄 تغيير دور: {roleModal.fullName}
+            </h3>
+            <div className="fg">
+              <label className="fl">الدور الجديد</label>
+              <select className="fi" value={newRole} onChange={e => setNewRole(e.target.value)}>
+                <option value="0">أدمن</option>
+                <option value="1">متبرع</option>
+                <option value="2">محتاج دم</option>
+              </select>
+            </div>
+            <div style={{ display:'flex', gap:'.5rem', marginTop:'.5rem' }}>
+              <button className="btn-p" onClick={submitChangeRole} disabled={busy === roleModal.id}>
+                {busy === roleModal.id ? '...' : 'تأكيد'}
+              </button>
+              <button className="btn-g" onClick={() => setRoleModal(null)}>إلغاء</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style>{DASH_CSS + `
+        .b-p { background:rgba(168,85,247,.12); color:#c084fc; border:1px solid rgba(168,85,247,.25); }
+      `}</style>
     </div>
   );
 }

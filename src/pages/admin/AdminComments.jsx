@@ -1,33 +1,76 @@
+// src/pages/admin/AdminComments.jsx
 import { useEffect, useState } from 'react';
-import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+
+const API = import.meta.env.VITE_API_URL ?? 'https://localhost:7085';
 
 export default function AdminComments() {
-  const [posts,   setPosts]   = useState([]);
+  const { user, logout } = useAuth();
+
+  const [posts,   setPosts]   = useState([]);   // كل المقالات + تعليقاتها
   const [loading, setLoading] = useState(true);
   const [toast,   setToast]   = useState('');
+  const [busy,    setBusy]    = useState(null);
+  const [search,  setSearch]  = useState('');
 
-  useEffect(() => {
-    api.get('/api/blog').then(r => setPosts(r.data)).finally(() => setLoading(false));
-  }, []);
+  const af = async (endpoint, options = {}) => {
+    const res = await fetch(`${API}${endpoint}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${user?.token}`,
+        ...options.headers,
+      },
+    });
+    if (res.status === 401) { logout(); return null; }
+    return res;
+  };
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2200); };
 
-  const del = async (commentId, postId) => {
-    await api.delete(`/api/AdminBlog/api/admin/comments/${commentId}`).catch(() => {});
-    setPosts(p => p.map(post =>
-      post.id === postId
-        ? { ...post, comments: post.comments.filter(c => c.id !== commentId) }
-        : post
-    ));
-    showToast('🗑️ تم حذف التعليق');
+  // ── جيب كل المقالات مع تعليقاتها من GET /api/blog ──────────
+  useEffect(() => {
+    af('/api/blog')
+      .then(r => r?.ok ? r.json() : [])
+      .then(d => setPosts(d ?? []))
+      .finally(() => setLoading(false));
+  }, []);
+
+  // ── DELETE /api/AdminBlog/api/admin/comments/{id} ──────────
+  const delComment = async (postId, commentId) => {
+    if (!confirm('هل تريد حذف هذا التعليق؟')) return;
+    setBusy(commentId);
+    const res = await af(`/api/AdminBlog/api/admin/comments/${commentId}`, { method: 'DELETE' });
+    if (res?.ok || res?.status === 204) {
+      setPosts(prev => prev.map(p =>
+        p.id === postId
+          ? { ...p, comments: (p.comments ?? []).filter(c => c.id !== commentId) }
+          : p
+      ));
+      showToast('🗑️ تم حذف التعليق');
+    } else {
+      showToast('⚠️ فشل الحذف');
+    }
+    setBusy(null);
   };
 
-  // flatten all comments
-  const allComments = posts.flatMap(post =>
-    (post.comments ?? []).map(c => ({ ...c, postTitle: post.title, postId: post.id }))
+  // ── flatten كل التعليقات في array واحد ─────────────────────
+  const allComments = posts.flatMap(p =>
+    (p.comments ?? []).map(c => ({ ...c, postTitle: p.title, postId: p.id }))
   );
 
-  if (loading) return <div className="loading"><div className="spinner" /></div>;
+  const filtered = search.trim()
+    ? allComments.filter(c =>
+        c.content?.toLowerCase().includes(search.toLowerCase()) ||
+        c.userName?.toLowerCase().includes(search.toLowerCase()) ||
+        c.postTitle?.toLowerCase().includes(search.toLowerCase())
+      )
+    : allComments;
+
+  const totalComments = allComments.length;
+  const totalPosts    = posts.length;
+
+  if (loading) return <div className="pg" style={{ display:'flex', justifyContent:'center', padding:'3rem' }}><div className="spinner" /></div>;
 
   return (
     <div className="pg">
@@ -35,29 +78,77 @@ export default function AdminComments() {
 
       <div className="pg-head">
         <h1>💬 إدارة التعليقات</h1>
-        <p>مراجعة وحذف التعليقات على المدونة</p>
+        <p>عرض وحذف تعليقات المدونة</p>
+      </div>
+
+      {/* stats */}
+      <div style={{ display:'flex', gap:'1rem', marginBottom:'1.2rem', flexWrap:'wrap' }}>
+        {[
+          { val: totalPosts,    lbl: 'مقالة' },
+          { val: totalComments, lbl: 'تعليق' },
+        ].map((s, i) => (
+          <div key={i} style={{ background:'var(--sur)', border:'1px solid var(--bor2)', borderRadius:12, padding:'1rem 1.4rem', textAlign:'center', minWidth:110 }}>
+            <div style={{ fontSize:'1.8rem', fontWeight:900, color:'var(--rg)', lineHeight:1 }}>{s.val}</div>
+            <div style={{ fontSize:'.72rem', color:'var(--muted)', marginTop:'.25rem' }}>{s.lbl}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* search */}
+      <div style={{ marginBottom:'1rem' }}>
+        <input
+          className="fi"
+          placeholder="🔍 بحث في التعليقات أو المقالات..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          style={{ maxWidth:340 }}
+        />
       </div>
 
       <div className="tcard">
-        <div className="tcard-hd">
-          <span className="ttitle">كل التعليقات ({allComments.length})</span>
-        </div>
-        {allComments.length === 0
-          ? <div className="empty"><div className="empty-ico">💬</div>لا توجد تعليقات بعد</div>
+        {filtered.length === 0
+          ? <div className="empty"><div className="empty-ico">💬</div>
+              {search ? 'لا توجد نتائج مطابقة' : 'لا توجد تعليقات بعد'}
+            </div>
           : (
             <table>
               <thead>
-                <tr><th>#</th><th>المقالة</th><th>المستخدم</th><th>التعليق</th><th>التاريخ</th><th>إجراء</th></tr>
+                <tr>
+                  <th>المستخدم</th>
+                  <th>التعليق</th>
+                  <th>المقالة</th>
+                  <th>التاريخ</th>
+                  <th>إجراء</th>
+                </tr>
               </thead>
               <tbody>
-                {allComments.map((c, i) => (
+                {filtered.map(c => (
                   <tr key={c.id}>
-                    <td style={{ color: 'var(--muted)' }}>{i + 1}</td>
-                    <td style={{ fontSize: '.78rem', color: 'var(--muted)', maxWidth: 140 }}>{c.postTitle}</td>
-                    <td style={{ fontWeight: 600, fontSize: '.82rem' }}>{c.userName}</td>
-                    <td style={{ fontSize: '.82rem', maxWidth: 250 }}>{c.content}</td>
-                    <td style={{ color: 'var(--muted)', fontSize: '.72rem' }}>{new Date(c.createdAt).toLocaleDateString('ar-EG')}</td>
-                    <td><button className="ab rd" onClick={() => del(c.id, c.postId)}>حذف</button></td>
+                    <td style={{ fontWeight:700, fontSize:'.83rem', whiteSpace:'nowrap' }}>
+                      {c.userName ?? c.user?.fullName ?? '—'}
+                    </td>
+                    <td style={{ fontSize:'.82rem', maxWidth:280 }}>
+                      <div style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                        {c.content}
+                      </div>
+                    </td>
+                    <td style={{ fontSize:'.75rem', color:'var(--muted)', maxWidth:180 }}>
+                      <div style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                        {c.postTitle}
+                      </div>
+                    </td>
+                    <td style={{ fontSize:'.73rem', color:'var(--muted)', whiteSpace:'nowrap' }}>
+                      {c.createdAt ? new Date(c.createdAt).toLocaleDateString('ar-EG', { day:'numeric', month:'short', year:'numeric' }) : '—'}
+                    </td>
+                    <td>
+                      <button
+                        className="ab rd"
+                        disabled={busy === c.id}
+                        onClick={() => delComment(c.postId, c.id)}
+                      >
+                        {busy === c.id ? '...' : 'حذف'}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -65,6 +156,10 @@ export default function AdminComments() {
           )
         }
       </div>
+
+      <p style={{ fontSize:'.68rem', color:'var(--muted)', marginTop:'.8rem', fontFamily:'monospace', textAlign:'center' }}>
+        DELETE /api/AdminBlog/api/admin/comments/{'{id}'}
+      </p>
     </div>
   );
 }

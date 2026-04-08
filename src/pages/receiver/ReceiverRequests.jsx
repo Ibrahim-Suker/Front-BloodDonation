@@ -1,120 +1,138 @@
-import { useEffect, useState } from 'react';
-import api from '../../services/api';
+// src/pages/receiver/ReceiverRequests.jsx
+import { useEffect, useState, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { BLOOD_TYPES, REQUEST_STATUS } from '../../context/AuthContext';
+import { useAuthFetch, StatCard, PageHead, Card, Table, Badge, Spinner, Empty, DASH_CSS } from '../donor/_shared';
+
+const STATUS_FILTERS = [
+  { value:'all', label:'الكل' },
+  { value:'0',   label:'قيد الانتظار' },
+  { value:'1',   label:'معتمد' },
+  { value:'2',   label:'مرفوض' },
+  { value:'3',   label:'مكتمل' },
+];
 
 export default function ReceiverRequests() {
+  const authFetch = useAuthFetch();
+
   const [requests, setRequests] = useState([]);
   const [loading,  setLoading]  = useState(true);
   const [filter,   setFilter]   = useState('all');
+  const [deleting, setDeleting] = useState(null);
 
-  useEffect(() => {
-    api.get('/api/receiver/my-requests')
-      .then(r => setRequests(r.data))
+  const load = useCallback(() => {
+    authFetch('/api/receiver/my-requests')
+      .then(res => res?.ok ? res.json() : [])
+      .then(data => setRequests(data ?? []))
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => { load(); }, [load]);
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('هل أنت متأكد من حذف هذا الطلب؟')) return;
+    setDeleting(id);
+    const res = await authFetch(`/api/receiver/my-requests/${id}`, { method: 'DELETE' });
+    if (res?.ok) setRequests(prev => prev.filter(r => r.id !== id));
+    setDeleting(null);
+  };
+
+  const filtered = filter === 'all'
+    ? requests
+    : requests.filter(r => String(r.status) === filter);
+
   const total     = requests.length;
-  const completed = requests.filter(r => r.status === 3).length;
   const pending   = requests.filter(r => r.status === 0).length;
-  const urgent    = requests.filter(r => r.isUrgent).length;
+  const approved  = requests.filter(r => r.status === 1).length;
+  const completed = requests.filter(r => r.status === 3).length;
 
-  const filtered = filter === 'all'     ? requests
-    : filter === 'pending'   ? requests.filter(r => r.status === 0)
-    : filter === 'completed' ? requests.filter(r => r.status === 3)
-    : filter === 'urgent'    ? requests.filter(r => r.isUrgent)
-    : requests;
-
-  if (loading) return <div className="loading"><div className="spinner" /></div>;
+  if (loading) return <div className="dash-root"><Spinner /></div>;
 
   return (
-    <div className="pg">
-      <div className="pg-head">
-        <h1>📋 جميع طلباتي</h1>
-        <p>كل طلبات الدم التي أرسلتها</p>
-      </div>
+    <div className="dash-root" dir="rtl">
+      <PageHead
+        title="📋 طلباتي"
+        sub="كل طلبات الدم التي أرسلتها"
+      >
+        <Link to="/receiver/request" className="btn-p" style={{ textDecoration:'none' }}>
+          ➕ طلب جديد
+        </Link>
+      </PageHead>
 
       {/* Stats */}
-      <div className="grid-4">
-        <div className="scard" onClick={() => setFilter('all')} style={{ cursor: 'pointer', borderColor: filter === 'all' ? 'var(--r)' : undefined }}>
-          <div className="scard-ico">📝</div>
-          <div className="scard-val">{total}</div>
-          <div className="scard-lbl">الإجمالي</div>
-        </div>
-        <div className="scard" onClick={() => setFilter('pending')} style={{ cursor: 'pointer', borderColor: filter === 'pending' ? '#f59e0b' : undefined }}>
-          <div className="scard-ico">⏳</div>
-          <div className="scard-val" style={{ color: '#fbbf24' }}>{pending}</div>
-          <div className="scard-lbl">معلّقة</div>
-        </div>
-        <div className="scard" onClick={() => setFilter('completed')} style={{ cursor: 'pointer', borderColor: filter === 'completed' ? '#22c55e' : undefined }}>
-          <div className="scard-ico">✅</div>
-          <div className="scard-val" style={{ color: '#4ade80' }}>{completed}</div>
-          <div className="scard-lbl">مكتملة</div>
-        </div>
-        <div className="scard" onClick={() => setFilter('urgent')} style={{ cursor: 'pointer', borderColor: filter === 'urgent' ? '#ef4444' : undefined }}>
-          <div className="scard-ico">🚨</div>
-          <div className="scard-val" style={{ color: '#f87171' }}>{urgent}</div>
-          <div className="scard-lbl">عاجلة</div>
-        </div>
+      <div className="dash-stat-grid">
+        <StatCard icon="📝" value={total}     label="إجمالي الطلبات" />
+        <StatCard icon="⏳" value={pending}   label="قيد الانتظار" />
+        <StatCard icon="✅" value={approved}  label="معتمدة" />
+        <StatCard icon="🏁" value={completed} label="مكتملة" />
       </div>
 
-      {/* Filter */}
-      <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-        {[
-          { key: 'all',       label: 'الكل' },
-          { key: 'pending',   label: '⏳ معلّقة' },
-          { key: 'completed', label: '✅ مكتملة' },
-          { key: 'urgent',    label: '🚨 عاجلة' },
-        ].map(f => (
-          <button
-            key={f.key}
-            className="ab"
-            style={{ borderColor: filter === f.key ? 'var(--r)' : undefined, color: filter === f.key ? 'var(--rg)' : undefined }}
-            onClick={() => setFilter(f.key)}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
+      {/* Filters */}
+      <Card>
+        <div style={{ padding:'.8rem 1.1rem', display:'flex', gap:'.5rem', flexWrap:'wrap', alignItems:'center' }}>
+          <span style={{ fontSize:'.75rem', color:'var(--muted)', fontWeight:700 }}>الحالة:</span>
+          {STATUS_FILTERS.map(f => (
+            <button
+              key={f.value}
+              onClick={() => setFilter(f.value)}
+              className="btn-sm"
+              style={{
+                background:  filter === f.value ? 'rgba(200,16,46,.15)' : 'none',
+                borderColor: filter === f.value ? 'var(--r)' : 'var(--bor2)',
+                color:       filter === f.value ? 'var(--rg)' : 'var(--muted)',
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </Card>
 
       {/* Table */}
-      <div className="tcard">
-        {filtered.length === 0 ? (
-          <div className="empty"><div className="empty-ico">📭</div>لا توجد طلبات في هذا التصنيف</div>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>التاريخ</th>
-                <th>فصيلة الدم</th>
-                <th>الكمية</th>
-                <th>المستشفى</th>
-                <th>المدينة</th>
-                <th>عاجل</th>
-                <th>الحالة</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r, i) => (
+      <Card>
+        {filtered.length === 0
+          ? <Empty icon="📭" text={requests.length === 0 ? 'لم ترسل أي طلب حتى الآن' : 'لا توجد طلبات تطابق الفلتر'} />
+          : (
+            <Table
+              cols={['#', 'فصيلة الدم', 'الكمية', 'المستشفى', 'المدينة', 'عاجل', 'التاريخ', 'الحالة', 'إجراء']}
+              rows={filtered.map((r, i) => (
                 <tr key={r.id}>
-                  <td style={{ color: 'var(--muted)' }}>{i + 1}</td>
-                  <td>{new Date(r.createdAt).toLocaleDateString('ar-EG')}</td>
-                  <td><span className="blood">{BLOOD_TYPES[r.bloodType]}</span></td>
+                  <td style={{ color:'var(--hint)', fontSize:'.75rem' }}>{i + 1}</td>
+                  <td><span className="blood-tag">{BLOOD_TYPES[r.bloodType] ?? '—'}</span></td>
                   <td>{r.quantity} وحدة</td>
-                  <td style={{ fontSize: '.78rem' }}>{r.hospitalName}</td>
-                  <td style={{ fontSize: '.78rem' }}>{r.city}</td>
-                  <td>{r.isUrgent ? <span className="b b-r">🚨 نعم</span> : '—'}</td>
+                  <td style={{ fontSize:'.82rem' }}>{r.hospitalName}</td>
+                  <td style={{ fontSize:'.82rem', color:'var(--muted)' }}>{r.city}</td>
                   <td>
-                    <span className={`b ${REQUEST_STATUS[r.status]?.cls}`}>
-                      {REQUEST_STATUS[r.status]?.label}
-                    </span>
+                    {r.isUrgent
+                      ? <span className="dash-badge b-r">🚨 نعم</span>
+                      : <span style={{ color:'var(--hint)' }}>—</span>}
+                  </td>
+                  <td style={{ fontSize:'.78rem', color:'var(--muted)', whiteSpace:'nowrap' }}>
+                    {new Date(r.createdAt).toLocaleDateString('ar-EG', { day:'numeric', month:'long', year:'numeric' })}
+                  </td>
+                  <td><Badge {...(REQUEST_STATUS[r.status] ?? { cls:'b-y', label:'—' })} /></td>
+                  <td>
+                    {/* يمكن حذف الطلب فقط لو status = Pending */}
+                    {r.status === 0 ? (
+                      <button
+                        className="btn-sm danger"
+                        disabled={deleting === r.id}
+                        onClick={() => handleDelete(r.id)}
+                      >
+                        {deleting === r.id ? '...' : 'حذف'}
+                      </button>
+                    ) : (
+                      <span style={{ color:'var(--hint)', fontSize:'.75rem' }}>—</span>
+                    )}
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+            />
+          )
+        }
+      </Card>
+
+      <style>{DASH_CSS}</style>
     </div>
   );
 }

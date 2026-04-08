@@ -1,110 +1,138 @@
-import { useEffect, useState } from 'react';
-import api from '../../services/api';
-import { BLOOD_TYPES, DONATION_STATUS, DONATION_TYPE } from '../../context/AuthContext';
+// src/pages/admin/AdminDonations.jsx
+import { useEffect, useState, useCallback } from 'react';
+import {
+  useAuthFetch, StatCard, PageHead, Card,
+  Table, Badge, Spinner, Empty, DASH_CSS,
+} from './_shared';
+import { A, DON_STATUS, DON_TYPE, BLOOD_LABEL, ok } from './_shared';
+
+const FILTERS = [
+  { value:'all', label:'الكل'         },
+  { value:'0',   label:'معلّقة'       },
+  { value:'1',   label:'مقبولة'       },
+  { value:'2',   label:'مرفوضة'      },
+];
 
 export default function AdminDonations() {
+  const authFetch = useAuthFetch();
+
   const [donations, setDonations] = useState([]);
   const [loading,   setLoading]   = useState(true);
-  const [filter,    setFilter]    = useState('all');
-  const [toast,     setToast]     = useState('');
+  const [filter,    setFilter]    = useState('0'); // ابدأ بالمعلّقة
+  const [busy,      setBusy]      = useState(null);
 
-  useEffect(() => {
-    api.get('/api/AdminDonations').then(r => setDonations(r.data)).finally(() => setLoading(false));
+  const load = useCallback(() => {
+    setLoading(true);
+    authFetch(A.donations)
+      .then(r => r?.ok ? r.json() : [])
+      .then(d => setDonations(d ?? []))
+      .finally(() => setLoading(false));
   }, []);
 
-  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2200); };
+  useEffect(() => { load(); }, [load]);
 
   const approve = async (id) => {
-    await api.put(`/api/AdminDonations/${id}/approve`).catch(() => {});
-    setDonations(p => p.map(d => d.id === id ? { ...d, status: 1 } : d));
-    showToast('✅ تمت الموافقة على التبرع');
+    if (!ok('هل تريد قبول هذا التبرع؟')) return;
+    setBusy(id);
+    const res = await authFetch(A.approveDon(id), { method: 'PUT' });
+    if (res?.ok) setDonations(prev =>
+      prev.map(d => d.id === id ? { ...d, status: 1 } : d)
+    );
+    setBusy(null);
   };
+
   const reject = async (id) => {
-    await api.put(`/api/AdminDonations/${id}/reject`).catch(() => {});
-    setDonations(p => p.map(d => d.id === id ? { ...d, status: 2 } : d));
-    showToast('❌ تم رفض التبرع');
+    if (!ok('هل تريد رفض هذا التبرع؟')) return;
+    setBusy(id);
+    const res = await authFetch(A.rejectDon(id), { method: 'PUT' });
+    if (res?.ok) setDonations(prev =>
+      prev.map(d => d.id === id ? { ...d, status: 2 } : d)
+    );
+    setBusy(null);
   };
+
+  const visible = filter === 'all'
+    ? donations
+    : donations.filter(d => String(d.status) === filter);
 
   const pending  = donations.filter(d => d.status === 0).length;
   const approved = donations.filter(d => d.status === 1).length;
   const rejected = donations.filter(d => d.status === 2).length;
 
-  const filtered = filter === 'all'      ? donations
-    : filter === 'pending'  ? donations.filter(d => d.status === 0)
-    : filter === 'approved' ? donations.filter(d => d.status === 1)
-    : donations.filter(d => d.status === 2);
-
-  if (loading) return <div className="loading"><div className="spinner" /></div>;
+  if (loading) return <div className="dash-root"><Spinner /></div>;
 
   return (
-    <div className="pg">
-      {toast && <div className="toast">{toast}</div>}
+    <div className="dash-root" dir="rtl">
+      <PageHead
+        title="🩸 إدارة التبرعات"
+        sub="مراجعة وقبول أو رفض التبرعات"
+        api="GET /api/AdminDonations"
+      />
 
-      <div className="pg-head">
-        <h1>🩸 إدارة التبرعات</h1>
-        <p>مراجعة وقبول أو رفض طلبات التبرع</p>
+      <div className="dash-stat-grid">
+        <StatCard icon="💉" value={donations.length} label="إجمالي التبرعات" />
+        <StatCard icon="⏳" value={pending}           label="معلّقة"
+          sub={pending > 0 ? 'تحتاج مراجعة' : undefined} subType="down" />
+        <StatCard icon="✅" value={approved}          label="مقبولة" />
+        <StatCard icon="❌" value={rejected}          label="مرفوضة" />
       </div>
 
-      <div className="grid-4">
-        {[
-          { val: donations.length, lbl: 'الإجمالي',       key: 'all',      color: undefined },
-          { val: pending,          lbl: 'معلّقة',          key: 'pending',  color: '#fbbf24' },
-          { val: approved,         lbl: 'مقبولة',          key: 'approved', color: '#4ade80' },
-          { val: rejected,         lbl: 'مرفوضة',          key: 'rejected', color: '#f87171' },
-        ].map(s => (
-          <div key={s.key} className="scard" style={{ cursor: 'pointer', borderColor: filter === s.key ? 'var(--r)' : undefined }}
-            onClick={() => setFilter(s.key)}>
-            <div className="scard-val" style={{ color: s.color }}>{s.val}</div>
-            <div className="scard-lbl">{s.lbl}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="tcard">
-        <div className="tcard-hd">
-          <span className="ttitle">التبرعات ({filtered.length})</span>
-          <div style={{ display: 'flex', gap: '.4rem' }}>
-            {['all','pending','approved','rejected'].map(f => (
-              <button key={f} className="ab"
-                style={{ borderColor: filter === f ? 'var(--r)' : undefined, color: filter === f ? 'var(--rg)' : undefined }}
-                onClick={() => setFilter(f)}>
-                {{ all: 'الكل', pending: '⏳ معلّقة', approved: '✅ مقبولة', rejected: '❌ مرفوضة' }[f]}
-              </button>
-            ))}
-          </div>
+      {/* Filters */}
+      <Card>
+        <div style={{ padding:'.8rem 1.1rem', display:'flex', gap:'.5rem', flexWrap:'wrap', alignItems:'center' }}>
+          <span style={{ fontSize:'.75rem', color:'var(--muted)', fontWeight:700 }}>الحالة:</span>
+          {FILTERS.map(f => (
+            <button key={f.value} className="btn-sm"
+              onClick={() => setFilter(f.value)}
+              style={{
+                background:  filter === f.value ? 'rgba(200,16,46,.15)' : 'none',
+                borderColor: filter === f.value ? 'var(--r)' : 'var(--bor2)',
+                color:       filter === f.value ? 'var(--rg)' : 'var(--muted)',
+              }}
+            >{f.label} {f.value === '0' && pending > 0 ? `(${pending})` : ''}</button>
+          ))}
         </div>
+      </Card>
 
-        {filtered.length === 0
-          ? <div className="empty"><div className="empty-ico">📭</div>لا توجد تبرعات في هذا التصنيف</div>
+      <Card>
+        {visible.length === 0
+          ? <Empty icon="🩸" text="لا توجد تبرعات في هذه الحالة" />
           : (
-            <table>
-              <thead>
-                <tr><th>المتبرع</th><th>النوع</th><th>فصيلة الدم</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr>
-              </thead>
-              <tbody>
-                {filtered.map(d => (
-                  <tr key={d.id}>
-                    <td style={{ fontWeight: 600 }}>{d.donorName}</td>
-                    <td>{DONATION_TYPE[d.type]}</td>
-                    <td><span className="blood">{BLOOD_TYPES[d.bloodType]}</span></td>
-                    <td style={{ color: 'var(--muted)', fontSize: '.75rem' }}>{new Date(d.donationDate).toLocaleDateString('ar-EG')}</td>
-                    <td><span className={`b ${DONATION_STATUS[d.status]?.cls}`}>{DONATION_STATUS[d.status]?.label}</span></td>
-                    <td>
-                      <div className="ab-row">
-                        {d.status === 0 && <>
-                          <button className="ab gr" onClick={() => approve(d.id)}>✓ قبول</button>
-                          <button className="ab rd" onClick={() => reject(d.id)}>✗ رفض</button>
-                        </>}
-                        {d.status !== 0 && <span style={{ color: 'var(--muted)', fontSize: '.75rem' }}>—</span>}
+            <Table
+              cols={['المتبرع','النوع','فصيلة الدم','التاريخ','الحالة','إجراءات']}
+              rows={visible.map(d => (
+                <tr key={d.id}>
+                  <td style={{ fontWeight:700, fontSize:'.85rem' }}>
+                    {d.donorName ?? d.donor?.fullName ?? '—'}
+                  </td>
+                  <td>{DON_TYPE[d.type] ?? '—'}</td>
+                  <td><span className="blood-tag">{BLOOD_LABEL[d.bloodType] ?? '—'}</span></td>
+                  <td style={{ fontSize:'.78rem', color:'var(--muted)', whiteSpace:'nowrap' }}>
+                    {new Date(d.donationDate).toLocaleDateString('ar-EG', { day:'numeric', month:'long', year:'numeric' })}
+                  </td>
+                  <td><Badge {...(DON_STATUS[d.status] ?? { cls:'b-y', label:'—' })} /></td>
+                  <td>
+                    {d.status === 0 ? (
+                      <div style={{ display:'flex', gap:'.35rem' }}>
+                        <button className="btn-sm success" disabled={busy === d.id} onClick={() => approve(d.id)}>
+                          {busy === d.id ? '...' : '✓ قبول'}
+                        </button>
+                        <button className="btn-sm danger" disabled={busy === d.id} onClick={() => reject(d.id)}>
+                          {busy === d.id ? '...' : '✗ رفض'}
+                        </button>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    ) : (
+                      <span style={{ fontSize:'.75rem', color:'var(--hint)' }}>—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            />
           )
         }
-      </div>
+      </Card>
+
+      <style>{DASH_CSS}</style>
     </div>
   );
 }

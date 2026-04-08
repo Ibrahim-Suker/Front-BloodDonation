@@ -1,3 +1,4 @@
+// src/pages/Campaigns.jsx
 import { useEffect, useState } from 'react';
 import api from '../services/api';
 import CampaignMap from '../components/CampaignMap';
@@ -10,7 +11,11 @@ export default function Campaigns() {
 
   useEffect(() => {
     api.get('/api/campaigns')
-      .then(r => setCampaigns(r.data))
+      .then(r => {
+        // الـ backend بيرجع Active only بس كـ safety net بنفلتر على الـ frontend كمان
+        const active = (r.data ?? []).filter(c => c.isActive !== false);
+        setCampaigns(active);
+      })
       .catch(() => setError('تعذّر تحميل الحملات'))
       .finally(() => setLoading(false));
   }, []);
@@ -22,19 +27,16 @@ export default function Campaigns() {
         <p>الحملات المتاحة حالياً للتبرع</p>
       </div>
 
-      {/* ── Map ── */}
       {!loading && campaigns.length > 0 && (
         <CampaignMap campaigns={campaigns} selected={selected} onSelect={setSelected} />
       )}
 
-      {/* ── States ── */}
       {loading && <div className="loading"><div className="spinner" /></div>}
       {error    && <div className="empty"><div className="empty-ico">⚠️</div>{error}</div>}
       {!loading && !error && campaigns.length === 0 && (
         <div className="empty"><div className="empty-ico">📭</div>لا توجد حملات نشطة حالياً</div>
       )}
 
-      {/* ── Grid ── */}
       {!loading && !error && (
         <div className="camp-grid">
           {campaigns.map(c => (

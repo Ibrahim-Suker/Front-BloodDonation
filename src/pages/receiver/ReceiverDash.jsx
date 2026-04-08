@@ -1,124 +1,121 @@
+// src/pages/receiver/ReceiverDash.jsx
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import { Link } from 'react-router-dom';
 import { useAuth, BLOOD_TYPES, REQUEST_STATUS } from '../../context/AuthContext';
+import { useAuthFetch, StatCard, PageHead, Card, Table, Badge, Spinner, DASH_CSS } from '../donor/_shared';
 
 export default function ReceiverDash() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
+  const { user }  = useAuth();
+  const authFetch = useAuthFetch();
+
   const [requests, setRequests] = useState([]);
   const [notifs,   setNotifs]   = useState([]);
   const [loading,  setLoading]  = useState(true);
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/receiver/my-requests').then(r => setRequests(r.data)).catch(() => {}),
-      api.get('/api/notifications/my').then(r => setNotifs(r.data)).catch(() => {}),
-    ]).finally(() => setLoading(false));
+      authFetch('/api/receiver/my-requests'),
+      authFetch('/api/notifications/my'),
+    ]).then(async ([rRes, nRes]) => {
+      if (rRes?.ok) setRequests(await rRes.json());
+      if (nRes?.ok) setNotifs(await nRes.json());
+    }).finally(() => setLoading(false));
   }, []);
 
   const total     = requests.length;
-  const completed = requests.filter(r => r.status === 3).length;
   const pending   = requests.filter(r => r.status === 0).length;
+  const approved  = requests.filter(r => r.status === 1).length;
+  const completed = requests.filter(r => r.status === 3).length;
   const urgent    = requests.filter(r => r.isUrgent && r.status === 0).length;
+  const unread    = notifs.filter(n => !n.isRead).length;
 
-  const markRead = async (id) => {
-    await api.put(`/api/notifications/${id}/read`).catch(() => {});
-    setNotifs(p => p.map(n => n.id === id ? { ...n, isRead: true } : n));
-  };
-
-  if (loading) return <div className="loading"><div className="spinner" /></div>;
+  if (loading) return <div className="dash-root"><Spinner /></div>;
 
   return (
-    <div className="pg">
-      <div className="pg-head">
-        <h1>📊 لوحة المحتاج</h1>
-        <p>مرحباً {user?.fullName?.split(' ')[0]} 👋 — فصيلة دمك: <strong style={{ color: 'var(--rg)' }}>{BLOOD_TYPES[user?.bloodType]}</strong></p>
-      </div>
+    <div className="dash-root" dir="rtl">
+      <PageHead
+        title={`مرحباً، ${user?.fullName?.split(' ')[0]} 👋`}
+        sub={`فصيلة دمك: ${BLOOD_TYPES[user?.bloodType] ?? '—'}`}
+      >
+        <Link to="/receiver/request" className="btn-p" style={{ textDecoration:'none' }}>
+          ➕ طلب دم جديد
+        </Link>
+      </PageHead>
 
       {/* Stats */}
-      <div className="grid-4">
-        <div className="scard">
-          <div className="scard-ico">📝</div>
-          <div className="scard-val">{total}</div>
-          <div className="scard-lbl">إجمالي الطلبات</div>
-        </div>
-        <div className="scard">
-          <div className="scard-ico">✅</div>
-          <div className="scard-val" style={{ color: '#4ade80' }}>{completed}</div>
-          <div className="scard-lbl">مكتملة</div>
-        </div>
-        <div className="scard">
-          <div className="scard-ico">⏳</div>
-          <div className="scard-val" style={{ color: '#fbbf24' }}>{pending}</div>
-          <div className="scard-lbl">معلّقة</div>
-        </div>
-        <div className="scard">
-          <div className="scard-ico">🚨</div>
-          <div className="scard-val" style={{ color: '#f87171' }}>{urgent}</div>
-          <div className="scard-lbl">عاجل نشط</div>
-        </div>
+      <div className="dash-stat-grid">
+        <StatCard icon="📝" value={total}     label="إجمالي الطلبات" />
+        <StatCard icon="⏳" value={pending}   label="قيد المعالجة" />
+        <StatCard icon="✅" value={approved}  label="معتمدة" />
+        <StatCard icon="🏁" value={completed} label="مكتملة" />
+        <StatCard icon="🚨" value={urgent}    label="طلبات عاجلة نشطة"
+          sub={urgent > 0 ? 'تحتاج متابعة' : undefined} subType="down" />
+        <StatCard icon="🔔" value={unread}    label="إشعارات غير مقروءة" />
       </div>
 
-      {/* Requests table + Notifs */}
-      <div className="grid-2">
-        {/* Latest requests */}
-        <div className="card">
-          <div className="card-hd">
-            <div className="card-title">📋 آخر طلباتي</div>
-            <Link to="/receiver/requests" className="ab">الكل</Link>
-          </div>
-          {requests.length === 0 ? (
-            <div className="empty" style={{ padding: '1.5rem 0' }}><div className="empty-ico">📭</div>لا توجد طلبات بعد</div>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>فصيلة الدم</th>
-                  <th>المستشفى</th>
-                  <th>عاجل</th>
-                  <th>الحالة</th>
-                </tr>
-              </thead>
-              <tbody>
-                {requests.slice(0, 4).map(r => (
+      <div className="dash-grid-2">
+
+        {/* آخر الطلبات */}
+        <Card title="📋 آخر الطلبات" >
+          {requests.length === 0
+            ? <p style={{ padding:'1.5rem', textAlign:'center', color:'var(--muted)', fontSize:'.83rem' }}>
+                لا توجد طلبات — <Link to="/receiver/request" style={{ color:'var(--rg)' }}>أرسل طلباً الآن</Link>
+              </p>
+            : (
+              <Table
+                cols={['فصيلة الدم', 'المستشفى', 'عاجل', 'الحالة']}
+                rows={requests.slice(0, 4).map(r => (
                   <tr key={r.id}>
-                    <td><span className="blood">{BLOOD_TYPES[r.bloodType]}</span></td>
-                    <td style={{ fontSize: '.78rem' }}>{r.hospitalName}</td>
-                    <td>{r.isUrgent ? <span className="b b-r">🚨 نعم</span> : '—'}</td>
-                    <td><span className={`b ${REQUEST_STATUS[r.status]?.cls}`}>{REQUEST_STATUS[r.status]?.label}</span></td>
+                    <td><span className="blood-tag">{BLOOD_TYPES[r.bloodType] ?? '—'}</span></td>
+                    <td style={{ fontSize:'.82rem' }}>{r.hospitalName}</td>
+                    <td>
+                      {r.isUrgent
+                        ? <span className="dash-badge b-r">🚨 عاجل</span>
+                        : <span style={{ color:'var(--hint)', fontSize:'.75rem' }}>—</span>}
+                    </td>
+                    <td><Badge {...(REQUEST_STATUS[r.status] ?? { cls:'b-y', label:'—' })} /></td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-
-        {/* Notifications */}
-        <div className="card">
-          <div className="card-hd">
-            <div className="card-title">🔔 آخر الإشعارات</div>
-            <Link to="/receiver/notifs" className="ab">الكل</Link>
-          </div>
-          {notifs.length === 0 ? (
-            <div className="empty" style={{ padding: '1.5rem 0' }}><div className="empty-ico">🔔</div>لا توجد إشعارات</div>
-          ) : notifs.slice(0, 4).map(n => (
-            <div key={n.id} className="notif" style={{ background: !n.isRead ? 'rgba(200,16,46,.04)' : 'transparent' }}>
-              <div className={`ndot ${n.isRead ? 'read' : ''}`} />
-              <div style={{ flex: 1 }}>
-                <div className="ntext">{n.message}</div>
-                <div className="ntime">{new Date(n.createdAt).toLocaleDateString('ar-EG')}</div>
-              </div>
-              {!n.isRead && <button className="ab" onClick={() => markRead(n.id)}>قراءة</button>}
+              />
+            )
+          }
+          {requests.length > 4 && (
+            <div style={{ padding:'.7rem 1.1rem', borderTop:'1px solid var(--bor2)' }}>
+              <Link to="/receiver/requests" style={{ fontSize:'.78rem', color:'var(--rg)', textDecoration:'none' }}>
+                عرض كل الطلبات ({requests.length}) ←
+              </Link>
             </div>
-          ))}
-        </div>
+          )}
+        </Card>
+
+        {/* إشعارات */}
+        <Card title="🔔 آخر الإشعارات" >
+          {notifs.length === 0
+            ? <p style={{ padding:'1.5rem', textAlign:'center', color:'var(--muted)', fontSize:'.83rem' }}>لا توجد إشعارات</p>
+            : notifs.slice(0, 4).map(n => (
+                <div key={n.id} className={`notif-item ${!n.isRead ? 'unread' : ''}`}>
+                  <div className={`notif-dot ${!n.isRead ? 'unread' : 'read'}`} />
+                  <div style={{ flex:1 }}>
+                    <div className="notif-text">{n.message}</div>
+                    <div className="notif-time">
+                      {new Date(n.createdAt).toLocaleDateString('ar-EG', { day:'numeric', month:'long' })}
+                    </div>
+                  </div>
+                </div>
+              ))
+          }
+          {notifs.length > 4 && (
+            <div style={{ padding:'.6rem 1.1rem', borderTop:'1px solid var(--bor2)' }}>
+              <Link to="/receiver/notifs" style={{ fontSize:'.78rem', color:'var(--rg)', textDecoration:'none' }}>
+                عرض كل الإشعارات ←
+              </Link>
+            </div>
+          )}
+        </Card>
+
       </div>
 
-      {/* CTA */}
-      <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
-        <button className="cta" onClick={() => navigate('/receiver/request')}>➕ طلب دم جديد</button>
-      </div>
+      <style>{DASH_CSS}</style>
     </div>
   );
 }

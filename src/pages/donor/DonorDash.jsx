@@ -1,156 +1,166 @@
+// src/pages/donor/DonorDash.jsx
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import { Link } from 'react-router-dom';
 import { useAuth, BLOOD_TYPES, DONATION_STATUS, DONATION_TYPE } from '../../context/AuthContext';
+import {
+  useAuthFetch, StatCard, PageHead, Card,
+  Table, Badge, Spinner, BarChart, DASH_CSS,
+} from './_shared';
 
-const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+// ── helper: فرق في الأيام ─────────────────────────────────────
+function daysSince(dateStr) {
+  if (!dateStr) return null;
+  return Math.floor((Date.now() - new Date(dateStr)) / 86400000);
+}
+
+function daysUntilNextDonation(lastDate) {
+  const days = daysSince(lastDate);
+  if (days === null) return null;
+  const remaining = 90 - days;
+  return remaining > 0 ? remaining : 0;
+}
 
 export default function DonorDash() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
+  const { user }    = useAuth();
+  const authFetch   = useAuthFetch();
+
   const [donations, setDonations] = useState([]);
   const [notifs,    setNotifs]    = useState([]);
   const [loading,   setLoading]   = useState(true);
 
   useEffect(() => {
     Promise.all([
-      api.get('/api/donor/history').then(r => setDonations(r.data)).catch(() => {}),
-      api.get('/api/notifications/my').then(r => setNotifs(r.data)).catch(() => {}),
-    ]).finally(() => setLoading(false));
+      authFetch('/api/donor/history'),
+      authFetch('/api/notifications/my'),
+    ]).then(async ([dRes, nRes]) => {
+      if (dRes?.ok) setDonations(await dRes.json());
+      if (nRes?.ok) setNotifs(await nRes.json());
+    }).finally(() => setLoading(false));
   }, []);
 
-  // ─── Stats ───────────────────────────────────
-  const total    = donations.length;
-  const approved = donations.filter(d => d.status === 1).length;
-  const pending  = donations.filter(d => d.status === 0).length;
+  // ── إحصائيات محسوبة ──────────────────────────────────────
+  const total     = donations.length;
+  const approved  = donations.filter(d => d.status === 1).length;
+  const pending   = donations.filter(d => d.status === 0).length;
+  const lastDate  = donations.find(d => d.status === 1)?.donationDate ?? null;
+  const daysLeft  = daysUntilNextDonation(lastDate);
+  const unread    = notifs.filter(n => !n.isRead).length;
 
-  // ─── Bar chart — last 6 months ───────────────
-  const now = new Date();
-  const barData = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
-    const count = donations.filter(don => {
-      const dd = new Date(don.donationDate);
-      return dd.getMonth() === d.getMonth() && dd.getFullYear() === d.getFullYear();
-    }).length;
-    return { label: MONTHS[d.getMonth()], count };
-  });
-  const maxBar = Math.max(...barData.map(b => b.count), 1);
+  // ── chart data: آخر 6 أشهر ───────────────────────────────
+  const chartData = (() => {
+    const months = [];
+    for (let i = 5; i >= 0; i--) {
+      const d   = new Date();
+      d.setMonth(d.getMonth() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const lbl = d.toLocaleDateString('ar-EG', { month: 'short' });
+      const val = donations.filter(don => don.donationDate?.startsWith(key)).length;
+      months.push({ label: lbl, val });
+    }
+    return months;
+  })();
 
-  const markRead = async (id) => {
-    await api.put(`/api/notifications/${id}/read`).catch(() => {});
-    setNotifs(p => p.map(n => n.id === id ? { ...n, isRead: true } : n));
-  };
-
-  if (loading) return <div className="loading"><div className="spinner" /></div>;
+  if (loading) return <div className="dash-root"><Spinner /></div>;
 
   return (
-    <div className="pg">
-      {/* Header */}
-      <div className="pg-head">
-        <h1>📊 لوحة المتبرع</h1>
-        <p>مرحباً {user?.fullName?.split(' ')[0]} 👋 — فصيلة دمك: <strong style={{ color: 'var(--rg)' }}>{BLOOD_TYPES[user?.bloodType]}</strong></p>
+    <div className="dash-root" dir="rtl">
+      <PageHead
+        title={`مرحباً، ${user?.fullName?.split(' ')[0]} 👋`}
+        sub={`فصيلة دمك: ${BLOOD_TYPES[user?.bloodType] ?? '—'} — لوحة التحكم الرئيسية`}
+      />
+
+      {/* ── Stats ── */}
+      <div className="dash-stat-grid">
+        <StatCard icon="🩸" value={total}    label="إجمالي التبرعات" />
+        <StatCard icon="✅" value={approved} label="تبرعات مقبولة" />
+        <StatCard icon="⏳" value={pending}  label="قيد المراجعة" />
+        <StatCard
+          icon="📅"
+          value={daysLeft !== null ? daysLeft : '—'}
+          label="يوم للتبرع القادم"
+          sub={daysLeft === 0 ? '✓ يمكنك التبرع الآن!' : undefined}
+          subType="up"
+        />
+        <StatCard
+          icon="🔔"
+          value={unread}
+          label="إشعارات غير مقروءة"
+        />
       </div>
 
-      {/* Stat cards */}
-      <div className="grid-4">
-        <div className="scard">
-          <div className="scard-ico">🩸</div>
-          <div className="scard-val">{total}</div>
-          <div className="scard-lbl">مرات التبرع</div>
-        </div>
-        <div className="scard">
-          <div className="scard-ico">✅</div>
-          <div className="scard-val" style={{ color: '#4ade80' }}>{approved}</div>
-          <div className="scard-lbl">مقبولة</div>
-        </div>
-        <div className="scard">
-          <div className="scard-ico">⏳</div>
-          <div className="scard-val" style={{ color: '#fbbf24' }}>{pending}</div>
-          <div className="scard-lbl">قيد المراجعة</div>
-        </div>
-        <div className="scard">
-          <div className="scard-ico">📅</div>
-          <div className="scard-val">90</div>
-          <div className="scard-lbl">يوم للتبرع القادم</div>
-        </div>
-      </div>
+      {/* ── Charts + Notifs ── */}
+      <div className="dash-grid-2">
 
-      {/* Charts + Notifs */}
-      <div className="grid-2">
-        {/* Bar chart */}
-        <div className="card">
-          <div className="card-hd"><div className="card-title">📈 نشاط التبرع — آخر 6 أشهر</div></div>
-          <div className="bar-chart">
-            {barData.map(b => (
-              <div key={b.label} className="bar-col">
-                <div className="bar-val">{b.count}</div>
-                <div className="bar-fill" style={{ height: `${(b.count / maxBar) * 100}%` }} />
-                <div className="bar-label">{b.label}</div>
-              </div>
-            ))}
+        {/* Chart */}
+        <Card title="📈 نشاط التبرع — آخر 6 أشهر">
+          <div style={{ padding: '1rem' }}>
+            {chartData.every(d => d.val === 0)
+              ? <p style={{ textAlign:'center', color:'var(--muted)', fontSize:'.83rem', padding:'1.5rem 0' }}>لا توجد تبرعات بعد</p>
+              : <BarChart data={chartData} />
+            }
           </div>
-        </div>
+        </Card>
 
-        {/* Notifications */}
-        <div className="card">
-          <div className="card-hd">
-            <div className="card-title">🔔 آخر الإشعارات</div>
-            <Link to="/donor/notifs" className="ab">الكل</Link>
-          </div>
-          {notifs.length === 0 && (
-            <div className="empty" style={{ padding: '1.5rem 0' }}><div className="empty-ico">🔔</div>لا توجد إشعارات</div>
-          )}
-          {notifs.slice(0, 4).map(n => (
-            <div key={n.id} className="notif" style={{ background: !n.isRead ? 'rgba(200,16,46,.04)' : 'transparent' }}>
-              <div className={`ndot ${n.isRead ? 'read' : ''}`} />
-              <div style={{ flex: 1 }}>
-                <div className="ntext">{n.message}</div>
-                <div className="ntime">{new Date(n.createdAt).toLocaleDateString('ar-EG')}</div>
-              </div>
-              {!n.isRead && (
-                <button className="ab" onClick={() => markRead(n.id)}>قراءة</button>
-              )}
+        {/* Notifs preview */}
+        <Card title="🔔 آخر الإشعارات">
+          {notifs.length === 0
+            ? <p style={{ padding:'1.5rem', textAlign:'center', color:'var(--muted)', fontSize:'.83rem' }}>لا توجد إشعارات</p>
+            : notifs.slice(0, 4).map(n => (
+                <div key={n.id} className={`notif-item ${!n.isRead ? 'unread' : ''}`}>
+                  <div className={`notif-dot ${!n.isRead ? 'unread' : 'read'}`} />
+                  <div style={{ flex:1 }}>
+                    <div className="notif-text">{n.message}</div>
+                    <div className="notif-time">
+                      {new Date(n.createdAt).toLocaleDateString('ar-EG', { day:'numeric', month:'long' })}
+                    </div>
+                  </div>
+                </div>
+              ))
+          }
+          {notifs.length > 4 && (
+            <div style={{ padding:'.6rem 1.1rem', borderTop:'1px solid var(--bor2)' }}>
+              <Link to="/donor/notifs" style={{ fontSize:'.78rem', color:'var(--rg)', textDecoration:'none' }}>
+                عرض كل الإشعارات ({notifs.length}) ←
+              </Link>
             </div>
+          )}
+        </Card>
+
+      </div>
+
+      {/* ── Last donations table ── */}
+      <Card title="📋 آخر التبرعات">
+        <Table
+          cols={['التاريخ', 'النوع', 'فصيلة الدم', 'الحالة']}
+          empty="لم تقم بأي تبرع حتى الآن"
+          rows={donations.slice(0, 5).map(d => (
+            <tr key={d.id}>
+              <td>{new Date(d.donationDate).toLocaleDateString('ar-EG', { day:'numeric', month:'long', year:'numeric' })}</td>
+              <td>{DONATION_TYPE[d.type] ?? '—'}</td>
+              <td><span className="blood-tag">{BLOOD_TYPES[d.bloodType] ?? '—'}</span></td>
+              <td><Badge {...(DONATION_STATUS[d.status] ?? { cls:'b-y', label:'غير معروف' })} /></td>
+            </tr>
           ))}
-        </div>
-      </div>
-
-      {/* Latest donations table */}
-      <div className="tcard">
-        <div className="tcard-hd">
-          <span className="ttitle">📋 آخر التبرعات</span>
-          <Link to="/donor/history" className="ab">عرض الكل</Link>
-        </div>
-        {donations.length === 0 ? (
-          <div className="empty"><div className="empty-ico">📭</div>لا توجد تبرعات بعد</div>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>التاريخ</th>
-                <th>النوع</th>
-                <th>فصيلة الدم</th>
-                <th>الحالة</th>
-              </tr>
-            </thead>
-            <tbody>
-              {donations.slice(0, 5).map(d => (
-                <tr key={d.id}>
-                  <td>{new Date(d.donationDate).toLocaleDateString('ar-EG')}</td>
-                  <td>{DONATION_TYPE[d.type]}</td>
-                  <td><span className="blood">{BLOOD_TYPES[d.bloodType]}</span></td>
-                  <td><span className={`b ${DONATION_STATUS[d.status]?.cls}`}>{DONATION_STATUS[d.status]?.label}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        />
+        {donations.length > 5 && (
+          <div style={{ padding:'.7rem 1.1rem', borderTop:'1px solid var(--bor2)' }}>
+            <Link to="/donor/history" style={{ fontSize:'.78rem', color:'var(--rg)', textDecoration:'none' }}>
+              عرض كل التبرعات ({donations.length}) ←
+            </Link>
+          </div>
         )}
-      </div>
+      </Card>
 
-      {/* CTA */}
-      <div style={{ textAlign: 'center', marginTop: '1.5rem' }}>
-        <button className="cta" onClick={() => navigate('/donor/donate')}>🩸 تبرع جديد الآن</button>
-      </div>
+      {/* CTA لو مفيش تبرعات */}
+      {total === 0 && (
+        <div style={{ textAlign:'center', marginTop:'1.5rem' }}>
+          <Link to="/donor/donate" className="btn-p" style={{ textDecoration:'none', fontSize:'1rem', padding:'.75rem 2rem' }}>
+            🩸 ابدأ أول تبرع الآن
+          </Link>
+        </div>
+      )}
+
+      <style>{DASH_CSS}</style>
     </div>
   );
 }
