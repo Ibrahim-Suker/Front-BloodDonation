@@ -4,9 +4,7 @@
 
 <br/>
 
-<a href="#">
-  <img src="https://readme-typing-svg.demolab.com?font=Syne&weight=800&size=28&duration=3000&pause=1000&color=C8102E&center=true&vCenter=true&multiline=true&width=700&height=80&lines=🩸+Connecting+Donors+with+Those+in+Need;Real-time+Notifications+%7C+Interactive+Maps+%7C+Full+Admin+Control" alt="Typing SVG" />
-</a>
+
 
 <br/><br/>
 
@@ -463,9 +461,7 @@ Open source for academic and educational purposes.
 
 <br/>
 
-<a href="#">
-  <img src="https://readme-typing-svg.demolab.com?font=Syne&weight=700&size=18&duration=4000&pause=1000&color=C8102E&center=true&vCenter=true&width=600&lines=Made+with+🩸+and+❤️+to+save+lives;One+donation+saves+3+lives+—+Be+the+reason;DamPlus+%7C+Blood+Donation+System+2025" alt="Footer Typing" />
-</a>
+
 
 <br/><br/>
 
