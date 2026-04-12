@@ -1,7 +1,5 @@
 <div align="center">
 
-<!-- Animated blood drop header -->
-<img src="https://readme-typing-svg.demolab.com?font=Syne&weight=800&size=42&pause=1000&color=C8102E&center=true&vCenter=true&width=600&height=80&lines=🩸+DamPlus;نظام+التبرع+بالدم" alt="DamPlus" />
 
 <br/>
 
@@ -346,11 +344,6 @@ A+  │  A-  │  B+  │  B-  │  AB+  │  AB-  │  O+  │  O-
 
 ---
 
-## 📄 الترخيص
-
-```
-MIT License — مشروع مفتوح المصدر لأغراض أكاديمية
-```
 
 <br/>
 
